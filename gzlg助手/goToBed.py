@@ -182,7 +182,21 @@ def login(session):
                 raise CheckInRejected(f'学校二次验证响应缺少 {section}.{field}，无法判断密保结果。')
             value = fields[field]
             if value is False or type(value) is int and value == 0:
-                raise CheckInRejected(f'学校二次验证返回 {section}.{field} 为否，未获得放行。')
+                meta = verification.get('meta') or {}
+                details = []
+                status = str(meta.get('statusCode', ''))
+                if re.fullmatch(r'[0-9]{3}', status):
+                    details.append(f'学校业务状态码 {status}')
+                # 只展示固定类别，避免学校原文带出学号、密保或登录凭证。
+                message = meta.get('message') or verification.get('message')
+                if isinstance(message, str):
+                    for phrase in ('参数为空', '缺少参数', '密保答案错误', '答案不正确',
+                                   '会话已过期', '请求过于频繁', '系统繁忙'):
+                        if phrase in message:
+                            details.append(f'学校提示包含“{phrase}”')
+                            break
+                hint = '；'.join(details) or '学校未提供可识别的具体原因'
+                raise CheckInRejected(f'学校二次验证返回 {section}.{field} 为否。{hint}。')
             if value is not True and not (type(value) is int and value == 1):
                 raise CheckInRejected(f'学校二次验证返回了无法识别的 {section}.{field}，请核对接口格式。')
         print('二次验证通过。', flush=True)
