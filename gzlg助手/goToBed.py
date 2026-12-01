@@ -170,9 +170,21 @@ def login(session):
         }
         res = session.post('https://ids.gzist.edu.cn/lyuapServer/login/twoVertify', headers=session.headers,
                            json=json_data)
-        verification = res.json()
-        if not (verification.get('meta') or {}).get('success') or not (verification.get('data') or {}).get('flag'):
-            raise CheckInRejected('学校二次验证未通过，请检查密保配置。')
+        try:
+            verification = res.json()
+        except ValueError:
+            raise CheckInRejected('学校二次验证返回了非 JSON 内容，无法判断密保结果。')
+        if not isinstance(verification, dict):
+            raise CheckInRejected('学校二次验证返回格式异常，无法判断密保结果。')
+        for section, field in [('meta', 'success'), ('data', 'flag')]:
+            fields = verification.get(section)
+            if not isinstance(fields, dict) or field not in fields:
+                raise CheckInRejected(f'学校二次验证响应缺少 {section}.{field}，无法判断密保结果。')
+            value = fields[field]
+            if value is False or type(value) is int and value == 0:
+                raise CheckInRejected(f'学校二次验证返回 {section}.{field} 为否，未获得放行。')
+            if value is not True and not (type(value) is int and value == 1):
+                raise CheckInRejected(f'学校二次验证返回了无法识别的 {section}.{field}，请核对接口格式。')
         print('二次验证通过。', flush=True)
         # 二次登陆
         response = session.post('https://ids.gzist.edu.cn/lyuapServer/v1/tickets', data=data)
